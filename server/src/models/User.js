@@ -37,6 +37,7 @@ const userSchema = new mongoose.Schema(
     expiresAt: { type: Date },
     lastLoginAt: { type: Date },
         showOnLeaderboard: { type: Boolean, default: true },
+            passwordChangedAt: { type: Date },
   },
   { timestamps: true },
 )

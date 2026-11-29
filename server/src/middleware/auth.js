@@ -15,7 +15,10 @@ export const protect = asyncHandler(async (req, res, next) => {
 
   const user = await User.findById(payload.sub)
   if (!user) throw new ApiError(401, 'This account no longer exists. Please log in again.')
-
+  // A password change signs out every device that still holds an older token
+  if (user.passwordChangedAt && Math.floor(user.passwordChangedAt.getTime() / 1000) > payload.iat) {
+    throw new ApiError(401, 'Your password was changed. Please log in again.')
+  }
   req.user = user
   next()
 })

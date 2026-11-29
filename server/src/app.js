@@ -12,6 +12,9 @@ import { assessmentRouter, attemptRouter } from './routes/assessment.routes.js'
 import analyticsRoutes from './routes/analytics.routes.js'
 import companionRoutes from './routes/companion.routes.js'
 import gamesRoutes from './routes/games.routes.js'
+import bookmarksRoutes from './routes/bookmarks.routes.js'
+import learningRoutes from './routes/learning.routes.js'
+import usersRoutes from './routes/users.routes.js'
 
 const app = express()
 
@@ -41,6 +44,9 @@ app.use('/api/attempts', attemptRouter)
 app.use('/api/analytics', analyticsRoutes)
 app.use('/api/companion', companionRoutes)
 app.use('/api/games', gamesRoutes)
+app.use('/api/bookmarks', bookmarksRoutes)
+app.use('/api/learning', learningRoutes)
+app.use('/api/users', usersRoutes)
 
 // More feature routes get mounted here in the next steps
 

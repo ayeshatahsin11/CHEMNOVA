@@ -2,6 +2,7 @@ import VivaSession from '../../models/VivaSession.js'
 import Assessment from '../../models/Assessment.js'
 import AssessmentAttempt from '../../models/AssessmentAttempt.js'
 import { dayKey, lastDays, labelFor, currentStreak, longestStreak } from './dateUtils.js'
+import GameRound from '../../models/GameRound.js'
 
 const round = Math.round
 const mean = (list) => list.reduce((total, n) => total + n, 0) / list.length
@@ -38,7 +39,7 @@ export async function buildDashboard(user, tz) {
 
   const today = dayKey(new Date(), tz)
 
-  const [vivas, attempts, vivaCount, attemptCount, activeViva, openAttempt] = await Promise.all([
+  const [vivas, attempts, vivaCount, attemptCount, activeViva, openAttempt, games] = await Promise.all([
     VivaSession.find({ user: user._id, status: 'completed' })
       .select('subject score completedAt report.topicScores')
       .sort({ completedAt: -1 })
@@ -53,6 +54,7 @@ export async function buildDashboard(user, tz) {
     AssessmentAttempt.countDocuments({ user: user._id, status: 'submitted' }),
     VivaSession.findOne({ user: user._id, status: 'active' }).select('subject').sort({ createdAt: -1 }).lean(),
     AssessmentAttempt.findOne({ user: user._id, status: 'in_progress' }).select('assessment').sort({ createdAt: -1 }).lean(),
+      GameRound.find({ user: user._id, status: 'finished' }).select('finishedAt').sort({ finishedAt: -1 }).limit(500).lean(),
   ])
 
   const assessmentIds = [
@@ -95,7 +97,11 @@ export async function buildDashboard(user, tz) {
   ]
 
   // Activity: every finished session counts, scored or not
-  const dates = [...vivas.map((v) => v.completedAt), ...attempts.map((a) => a.submittedAt)]
+  const dates = [
+    ...vivas.map((v) => v.completedAt),
+    ...attempts.map((a) => a.submittedAt),
+    ...games.map((g) => g.finishedAt),
+  ]
     .filter(Boolean)
     .map((d) => dayKey(d, tz))
 
@@ -215,6 +221,7 @@ export async function buildDashboard(user, tz) {
   if (attemptCount > 0) earned.push('first-test')
   if (longestStreak(dates) >= 3) earned.push('streak-3')
   if (scored.some((s) => s.score >= 90)) earned.push('sharp')
+      if (games.length > 0) earned.push('player')
 
   return {
     stats: { vivas: vivaCount, assessments: attemptCount, research: 0, streak },
