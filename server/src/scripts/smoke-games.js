@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { env } from '../config/env.js'
 import { connectDB } from '../config/db.js'
+import { waitForServer } from './waitForServer.js'
 import User from '../models/User.js'
 import GameRound from '../models/GameRound.js'
 import { ELEMENTS, ELECTRONEGATIVITY } from '../data/elements.js'
@@ -10,7 +11,7 @@ import { GAMES, GAME_IDS } from '../config/games.js'
 import { createRng, hashSeed, randomSeed } from '../services/games/rng.js'
 import { generateQuestions } from '../services/games/generators.js'
 import { gradeRound, maxScoreFor, mysteryPoints } from '../services/games/scoring.js'
-import { waitForServer } from './waitForServer.js'
+
 const BASE = `http://127.0.0.1:${env.port}/api`
 
 async function call(method, path, body, token) {
@@ -51,10 +52,12 @@ function problems(game, questions) {
   const prompts = new Set()
   for (const q of questions) {
     if (!q.prompt || !q.explanation) issues.push('a question has no text or explanation')
-      // Every mystery puzzle asks "Which compound am I?", so those are told apart by their answer instead
+
+    // Every mystery puzzle asks "Which compound am I?", so those are told apart by their answer instead
     const identity = q.kind === 'mystery' ? q.options[q.correctIndex] : q.prompt
     if (prompts.has(identity)) issues.push(`duplicate question: ${identity}`)
     prompts.add(identity)
+
     if (![2, 4].includes(q.options.length) || !unique(q.options)) issues.push(`bad options: ${q.prompt}`)
     if (!(q.correctIndex >= 0 && q.correctIndex < q.options.length)) issues.push(`bad answer index: ${q.prompt}`)
     if (q.kind === 'mystery' && (q.clues?.length !== 5 || q.revealed !== 1)) issues.push('bad mystery clues')
@@ -115,6 +118,7 @@ console.log('\nPart 2: the API\n')
 
 await connectDB()
 await waitForServer()
+
 const emails = ['smoke.games.a@chemnova.dev', 'smoke.games.b@chemnova.dev']
 let guestId = null
 
@@ -283,15 +287,15 @@ check('a sixth clue is refused (409)', r.status === 409)
   check('a checked answer cannot be changed when finishing (score 210)', r.status === 200 && r.data.round?.score === 210, `(score ${r.data.round?.score})`)
 
   r = await call('POST', '/games/battle/rounds', {}, tokenA)
-  const battleKey = await keyOf(r.data.round.id)
-  r = await call('POST', `/games/rounds/${r.data.round.id}/check`, { questionId: battleKey[0].id, choice: 0 }, tokenA)
+  const timedKey = await keyOf(r.data.round.id)
+  r = await call('POST', `/games/rounds/${r.data.round.id}/check`, { questionId: timedKey[0].id, choice: 0 }, tokenA)
   check('timed rounds are not checked answer by answer (400)', r.status === 400)
 
   r = await call('POST', '/games/mystery/rounds', {}, tokenA)
   const mysteryRound = r.data.round.id
-  const mysteryKey = await keyOf(mysteryRound)
+  const puzzleKey = await keyOf(mysteryRound)
   const puzzle = r.data.questions[0].id
-  r = await call('POST', `/games/rounds/${mysteryRound}/check`, { questionId: puzzle, choice: mysteryKey[0].correct }, tokenA)
+  r = await call('POST', `/games/rounds/${mysteryRound}/check`, { questionId: puzzle, choice: puzzleKey[0].correct }, tokenA)
   check('a mystery answer scores by the clues shown (100 with one clue)', r.data.points === 100)
   r = await call('POST', `/games/rounds/${mysteryRound}/reveal`, { questionId: puzzle }, tokenA)
   check('no more clues after answering (409)', r.status === 409)
@@ -323,10 +327,13 @@ check('the overview shows your best scores', r.data.games?.find((g) => g.id === 
 r = await call('GET', '/games/leaderboard?game=chess', null, tokenA)
 check('an unknown game is rejected on the leaderboard (400)', r.status === 400)
 
+// The leaderboard is shared by every account in the database, including real ones you play with,
+// so these checks look for the test players by name instead of expecting an empty board
 r = await call('GET', '/games/leaderboard?game=element_match&period=week', null, tokenA)
+const mine = r.data.entries?.find((e) => e.isMe)
 check(
   'the leaderboard shows your best round with a shortened name',
-  r.status === 200 && r.data.entries?.[0]?.name === 'Games A.' && r.data.entries[0].score === 170 && r.data.entries[0].rank === 1 && r.data.entries[0].isMe === true,
+  r.status === 200 && mine?.name === 'Games A.' && mine.score === 170 && mine.rank === 1,
 )
 
 r = await call('POST', '/auth/guest')
@@ -338,11 +345,17 @@ r = await call('POST', `/games/rounds/${r.data.round.id}/submit`, { answers: all
 check('a guest can play and score', r.status === 200 && r.data.round?.score === 170)
 
 r = await call('GET', '/games/leaderboard?game=element_match&period=all', null, tokenG)
-check('guests never appear on the leaderboard', r.data.entries?.length === 1 && r.data.entries[0].name === 'Games A.' && r.data.eligible === false)
+check(
+  'guests never appear on the leaderboard (even with a top score)',
+  r.status === 200 && r.data.eligible === false && r.data.me === null && !r.data.entries.some((e) => e.name === 'Guest E.'),
+)
 
 await User.updateOne({ email: emails[0] }, { showOnLeaderboard: false })
 r = await call('GET', '/games/leaderboard?game=element_match&period=all', null, tokenA)
-check('a player who opts out is left off the leaderboard', r.data.entries?.length === 0 && r.data.eligible === false)
+check(
+  'a player who opts out is left off the leaderboard',
+  r.status === 200 && r.data.eligible === false && r.data.me === null && !r.data.entries.some((e) => e.name === 'Games A.'),
+)
 
 await cleanup()
 console.log('\nTest data cleaned up')
